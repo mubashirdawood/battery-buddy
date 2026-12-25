@@ -38,6 +38,14 @@ _sig(gdi32.DeleteObject, w.BOOL, w.HGDIOBJ)
 _sig(gdi32.DeleteDC, w.BOOL, w.HDC)
 _sig(gdi32.GetDeviceCaps, ctypes.c_int, w.HDC, ctypes.c_int)
 _sig(user32.SystemParametersInfoW, w.BOOL, w.UINT, w.UINT, ctypes.c_void_p, w.UINT)
+_sig(user32.GetForegroundWindow, w.HWND)
+_sig(user32.GetClassNameW, ctypes.c_int, w.HWND, w.LPWSTR, ctypes.c_int)
+_sig(user32.IsWindowVisible, w.BOOL, w.HWND)
+_sig(user32.GetWindowRect, w.BOOL, w.HWND, ctypes.POINTER(w.RECT))
+_sig(user32.ShowWindow, w.BOOL, w.HWND, ctypes.c_int)
+_sig(kernel32.CreateEventW, w.HANDLE, ctypes.c_void_p, w.BOOL, w.BOOL, w.LPCWSTR)
+_sig(kernel32.SetEvent, w.BOOL, w.HANDLE)
+_sig(kernel32.WaitForSingleObject, w.DWORD, w.HANDLE, w.DWORD)
 _sig(kernel32.CreateMutexW, w.HANDLE, ctypes.c_void_p, w.BOOL, w.LPCWSTR)
 
 
@@ -64,6 +72,40 @@ def work_area():
     r = w.RECT()
     user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0)
     return r.left, r.top, r.right, r.bottom
+
+
+def quick_settings():
+    """Left edge of the Quick settings panel (opened by clicking the taskbar battery) or None when closed."""
+    window = user32.GetForegroundWindow()
+    name = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(window, name, 64)
+    if name.value != "ControlCenterWindow" or not user32.IsWindowVisible(window):
+        return None
+    r = w.RECT()
+    user32.GetWindowRect(window, ctypes.byref(r))
+    return r.left
+
+
+def set_visible(handle, visible):
+    user32.ShowWindow(handle, 8 if visible else 0)  # 8 shows without taking the keyboard
+
+
+_call = None
+
+
+def call_event():
+    """A signal that a second start sends to the one already running."""
+    global _call
+    _call = _call or kernel32.CreateEventW(None, False, False, "BatteryBuddyCall")
+    return _call
+
+
+def call_running_one():
+    kernel32.SetEvent(call_event())
+
+
+def was_called():
+    return kernel32.WaitForSingleObject(call_event(), 0) == 0
 
 
 def already_running():

@@ -32,7 +32,8 @@ python -m battery_buddy
 - The colour inside rises and falls with your real battery.
 - Says "Charge me!" at 20% and "You can unplug me" at 80% while charging.
 - Walks back and forth, stops for a breather, and sits still when nearly empty.
-- **Double-click it to make it disappear.** Run the command again to bring it back.
+- **Double-click it to make it disappear.**
+- **Click the battery icon on the taskbar to bring it back** (it opens Quick settings; Win+A works too). It waits quietly in the background while hidden. Right-click and **Quit** to close it completely.
 - Drag it anywhere. Right-click to change size, stop it walking, start with Windows, preview all moods or quit.
 - Nothing is collected or sent anywhere.
 

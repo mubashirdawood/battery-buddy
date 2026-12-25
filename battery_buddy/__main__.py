@@ -51,7 +51,9 @@ def run(args):
     from . import windows
 
     if windows.already_running():
+        windows.call_running_one()  # bring back a hidden buddy
         return
+    windows.call_event()
     scale = windows.screen_scale()
     root = tk.Tk()
     root.overrideredirect(True)
@@ -60,7 +62,7 @@ def run(args):
     autostart = tk.BooleanVar(value=startup_file().exists())
     walking = tk.BooleanVar(value=True)
     state = {"frame": 0, "percent": None, "plugged": False, "last": "", "hide_bubble": 0,
-             "demo": args.demo, "held": False, "direction": -1, "rest": 0, "x": 0.0, "y": 0}
+             "demo": args.demo, "held": False, "hidden": False, "panel": None, "direction": -1, "rest": 0, "x": 0.0, "y": 0}
 
     bubble = tk.Toplevel(root)
     bubble.overrideredirect(True)
@@ -93,8 +95,23 @@ def run(args):
     def picture(percent, plugged, frame, width, moving, facing):
         return art.draw(percent, plugged, frame, width, moving, facing)
 
+    def show_buddy(visible):
+        state["hidden"] = not visible
+        windows.set_visible(handle, visible)
+        if not visible:
+            bubble.withdraw()
+
     def tick():
         frame = state["frame"]
+        panel = windows.quick_settings()
+        clicked = panel is not None and state["panel"] is None
+        state["panel"] = panel
+        called = windows.was_called()
+        if state["hidden"]:
+            if not (clicked or called):
+                root.after(150, tick)
+                return
+            show_buddy(True)
         if state["demo"]:
             percent, plugged = DEMO[(frame // 45) % len(DEMO)]
         elif args.level is not None:
@@ -111,8 +128,13 @@ def run(args):
         state["rest"] = max(0, state["rest"] - 1)
         tired = percent is not None and percent <= 15 and not plugged
         moving = walking.get() and not (state["held"] or state["rest"] or tired)
+        left, _, right, _ = windows.work_area()
+        if panel is not None:
+            right = min(right, panel)  # stay beside the panel, not behind it
+            if state["x"] > right - width:
+                state["x"] = float(right - width)
+                move()
         if moving:
-            left, _, right, _ = windows.work_area()
             state["x"], state["direction"] = walk(state["x"], state["direction"], 1.4 * scale, left, right - width)
             move()
         cycle = 360  # covers the blink and step cycles, so cached pictures are reused
@@ -166,11 +188,12 @@ def run(args):
     menu.add_checkbutton(label="Start with Windows", variable=autostart, command=toggle_autostart)
     menu.add_command(label="Show all moods", command=lambda: state.update(demo=not state["demo"]))
     menu.add_separator()
-    menu.add_command(label="Quit (or double-click me)", command=root.destroy)
+    menu.add_command(label="Hide (or double-click me)", command=lambda: show_buddy(False))
+    menu.add_command(label="Quit", command=root.destroy)
     root.bind("<ButtonPress-1>", press)
     root.bind("<B1-Motion>", drag)
     root.bind("<ButtonRelease-1>", release)
-    root.bind("<Double-Button-1>", lambda _e: root.destroy())
+    root.bind("<Double-Button-1>", lambda _e: show_buddy(False))
     root.bind("<Button-3>", popup)
     tick()
     root.mainloop()
@@ -192,7 +215,7 @@ def main(argv=None):
         # hand over to a windowless process so the terminal can be closed
         subprocess.Popen([pythonw(), "-m", "battery_buddy", "--here", *(argv or sys.argv[1:])],
                          cwd=Path(__file__).resolve().parent.parent, creationflags=0x00000008 | 0x00000200)
-        print("Battery Buddy is on your desktop. Double-click it to make it disappear; right-click for options.")
+        print("Battery Buddy is on your desktop. Double-click hides it; click the taskbar battery to bring it back.")
         return
     run(args)
 
