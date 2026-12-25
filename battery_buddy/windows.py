@@ -36,6 +36,8 @@ _sig(gdi32.CreateDIBSection, w.HBITMAP, w.HDC, ctypes.c_void_p, w.UINT, ctypes.P
 _sig(gdi32.SelectObject, w.HGDIOBJ, w.HDC, w.HGDIOBJ)
 _sig(gdi32.DeleteObject, w.BOOL, w.HGDIOBJ)
 _sig(gdi32.DeleteDC, w.BOOL, w.HDC)
+_sig(gdi32.GetDeviceCaps, ctypes.c_int, w.HDC, ctypes.c_int)
+_sig(user32.SystemParametersInfoW, w.BOOL, w.UINT, w.UINT, ctypes.c_void_p, w.UINT)
 _sig(kernel32.CreateMutexW, w.HANDLE, ctypes.c_void_p, w.BOOL, w.LPCWSTR)
 
 
@@ -46,6 +48,22 @@ def battery():
         return None, False
     missing = state.flag == 255 or state.flag & 128 or state.percent > 100
     return (None if missing else state.percent), state.ac == 1
+
+
+def screen_scale():
+    """Use real screen pixels, so the small picture stays sharp, and return the Windows display scaling."""
+    user32.SetProcessDPIAware()
+    screen = user32.GetDC(None)
+    dpi = gdi32.GetDeviceCaps(screen, 88)
+    user32.ReleaseDC(None, screen)
+    return dpi / 96
+
+
+def work_area():
+    """The screen without the taskbar: left, top, right, bottom."""
+    r = w.RECT()
+    user32.SystemParametersInfoW(48, 0, ctypes.byref(r), 0)
+    return r.left, r.top, r.right, r.bottom
 
 
 def already_running():

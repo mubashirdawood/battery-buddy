@@ -1,12 +1,14 @@
 import argparse
+import functools
 import os
+import random
 import subprocess
 import sys
 from pathlib import Path
 
 from . import art
 
-SIZES = {"Small": 120, "Medium": 170, "Large": 240}
+SIZES = {"Tiny": 26, "Small": 34, "Medium": 56}
 DEMO = [(92, False), (66, False), (42, False), (23, False), (8, False), (55, True)]
 
 
@@ -34,54 +36,114 @@ def launch_line():
     return f'@start "" /d "{Path(__file__).resolve().parent.parent}" "{pythonw()}" -m battery_buddy\n'
 
 
+def walk(x, direction, step, low, high):
+    """Move sideways and turn round at either edge."""
+    x += direction * step
+    if x <= low:
+        return low, 1
+    if x >= high:
+        return high, -1
+    return x, direction
+
+
 def run(args):
     import tkinter as tk
     from . import windows
 
     if windows.already_running():
         return
+    scale = windows.screen_scale()
     root = tk.Tk()
     root.overrideredirect(True)
     root.attributes("-topmost", True)
-    size = tk.IntVar(value=SIZES["Medium"])
+    size = tk.IntVar(value=SIZES["Small"])
     autostart = tk.BooleanVar(value=startup_file().exists())
-    state = {"frame": 0, "percent": None, "plugged": False, "message": "", "until": 0, "last": "", "demo": args.demo}
+    walking = tk.BooleanVar(value=True)
+    state = {"frame": 0, "percent": None, "plugged": False, "last": "", "hide_bubble": 0,
+             "demo": args.demo, "held": False, "direction": -1, "rest": 0, "x": 0.0, "y": 0}
 
-    def place(x=None, y=None):
-        width, height = size.get(), round(size.get() * art.H / art.W)
-        x = root.winfo_screenwidth() - width - 24 if x is None else x
-        y = root.winfo_screenheight() - height - 70 if y is None else y
-        root.geometry(f"{width}x{height}+{x}+{y}")
+    bubble = tk.Toplevel(root)
+    bubble.overrideredirect(True)
+    bubble.attributes("-topmost", True)
+    words = tk.Label(bubble, bg="white", fg=art.INK, font=("Segoe UI", 9, "bold"), padx=8, pady=3,
+                     highlightthickness=1, highlightbackground=art.INK)
+    words.pack()
+    bubble.withdraw()
 
-    place()
+    def dimensions():
+        width = round(size.get() * scale)
+        return width, round(width * art.H / art.W)
+
+    def move():
+        width, height = dimensions()
+        root.geometry(f"{width}x{height}+{round(state['x'])}+{state['y']}")
+
+    def floor():
+        """Stand on the taskbar, near the right-hand side."""
+        left, top, right, bottom = windows.work_area()
+        width, height = dimensions()
+        state["x"], state["y"] = float(right - width - 40), bottom - height
+        move()
+
+    floor()
     root.update_idletasks()
     handle = windows.make_see_through(root)
+
+    @functools.lru_cache(maxsize=256)
+    def picture(percent, plugged, frame, width, moving, facing):
+        return art.draw(percent, plugged, frame, width, moving, facing)
 
     def tick():
         frame = state["frame"]
         if state["demo"]:
-            percent, plugged = DEMO[(frame // 20) % len(DEMO)]
+            percent, plugged = DEMO[(frame // 45) % len(DEMO)]
         elif args.level is not None:
             percent, plugged = args.level, args.plugged
-        elif frame % 8 == 0:
+        elif frame % 30 == 0:
             percent, plugged = windows.battery()
         else:
             percent, plugged = state["percent"], state["plugged"]
         state["percent"], state["plugged"] = percent, plugged
+        width, height = dimensions()
+        # it stops for a breather now and then, and sits still when nearly empty
+        if state["rest"] == 0 and random.random() < 0.008:
+            state["rest"] = random.randint(20, 60)
+        state["rest"] = max(0, state["rest"] - 1)
+        tired = percent is not None and percent <= 15 and not plugged
+        moving = walking.get() and not (state["held"] or state["rest"] or tired)
+        if moving:
+            left, _, right, _ = windows.work_area()
+            state["x"], state["direction"] = walk(state["x"], state["direction"], 1.4 * scale, left, right - width)
+            move()
+        cycle = 360  # covers the blink and step cycles, so cached pictures are reused
+        windows.show(handle, picture(percent, plugged, frame % cycle, width, moving, state["direction"]))
+
         due = reminder(percent, plugged)
         if due != state["last"]:  # say it once each time the condition starts
-            state.update(last=due, message=due, until=frame + 60)
-        message = state["message"] if frame < state["until"] else ""
-        windows.show(handle, art.draw(percent, plugged, frame, message, size.get()))
+            state.update(last=due, hide_bubble=frame + 100 if due else 0)
+            words.config(text=due)
+        if frame < state["hide_bubble"]:
+            bubble.update_idletasks()
+            x = round(state["x"]) + width // 2 - bubble.winfo_reqwidth() // 2
+            left, _, right, _ = windows.work_area()
+            bubble.geometry(f"+{max(left, min(x, right - bubble.winfo_reqwidth()))}+{state['y'] - bubble.winfo_reqheight() - 4}")
+            bubble.deiconify()
+        else:
+            bubble.withdraw()
         state["frame"] = frame + 1
-        root.after(150, tick)
+        root.after(70, tick)
 
     def press(event):
+        state["held"] = True
         state["grab"] = (event.x_root - root.winfo_x(), event.y_root - root.winfo_y())
 
     def drag(event):
         dx, dy = state["grab"]
-        root.geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
+        state["x"], state["y"] = float(event.x_root - dx), event.y_root - dy
+        move()
+
+    def release(_event):
+        state["held"] = False  # it carries on walking from wherever it was dropped
 
     def toggle_autostart():
         if autostart.get():
@@ -89,17 +151,27 @@ def run(args):
         else:
             startup_file().unlink(missing_ok=True)
 
+    def popup(event):
+        state["held"] = True
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            state["held"] = False
+
     menu = tk.Menu(root, tearoff=False)
-    for name, width in SIZES.items():
-        menu.add_radiobutton(label=name, variable=size, value=width, command=lambda: place(root.winfo_x(), root.winfo_y()))
+    for name, logical in SIZES.items():
+        menu.add_radiobutton(label=name, variable=size, value=logical, command=floor)
     menu.add_separator()
+    menu.add_checkbutton(label="Walk around", variable=walking)
     menu.add_checkbutton(label="Start with Windows", variable=autostart, command=toggle_autostart)
     menu.add_command(label="Show all moods", command=lambda: state.update(demo=not state["demo"]))
     menu.add_separator()
-    menu.add_command(label="Quit", command=root.destroy)
+    menu.add_command(label="Quit (or double-click me)", command=root.destroy)
     root.bind("<ButtonPress-1>", press)
     root.bind("<B1-Motion>", drag)
-    root.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
+    root.bind("<ButtonRelease-1>", release)
+    root.bind("<Double-Button-1>", lambda _e: root.destroy())
+    root.bind("<Button-3>", popup)
     tick()
     root.mainloop()
 
@@ -120,7 +192,7 @@ def main(argv=None):
         # hand over to a windowless process so the terminal can be closed
         subprocess.Popen([pythonw(), "-m", "battery_buddy", "--here", *(argv or sys.argv[1:])],
                          cwd=Path(__file__).resolve().parent.parent, creationflags=0x00000008 | 0x00000200)
-        print("Battery Buddy is on your desktop. Right-click it to resize or quit.")
+        print("Battery Buddy is on your desktop. Double-click it to make it disappear; right-click for options.")
         return
     run(args)
 

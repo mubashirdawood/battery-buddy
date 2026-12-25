@@ -1,6 +1,8 @@
 # Battery Buddy
 
-A cartoon battery that lives on your Windows desktop and changes mood with your charge.
+A tiny cartoon battery, about the size of an icon, that walks along your Windows taskbar and changes mood with your charge.
+
+![Walking along the taskbar](screenshots/walking.gif)
 
 ![The six moods](preview.png)
 
@@ -29,7 +31,9 @@ python -m battery_buddy
 
 - The colour inside rises and falls with your real battery.
 - Says "Charge me!" at 20% and "You can unplug me" at 80% while charging.
-- Drag it anywhere. Right-click to resize, start with Windows, preview all moods or quit.
+- Walks back and forth, stops for a breather, and sits still when nearly empty.
+- **Double-click it to make it disappear.** Run the command again to bring it back.
+- Drag it anywhere. Right-click to change size, stop it walking, start with Windows, preview all moods or quit.
 - Nothing is collected or sent anywhere.
 
 ## Options
