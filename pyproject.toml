@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "battery-buddy"
+version = "1.0.0"
+description = "A cartoon battery that lives on your Windows desktop and changes mood with your charge."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Mubashir Dawood" }]
+requires-python = ">=3.9"
+dependencies = ["pillow>=9.1"]
+
+[project.scripts]
+battery-buddy = "battery_buddy.__main__:main"
+
+[tool.setuptools]
+packages = ["battery_buddy"]
